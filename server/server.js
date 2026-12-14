@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import connectDB from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import { protectSocket } from './middleware/authMiddleware.js';
+import boardRoutes from './routes/boardRoutes.js';
 
 dotenv.config();
 connectDB();
@@ -28,6 +29,7 @@ app.get('/api/health', (req, res) => {
   res.status(200).json({ status: 'ok', message: 'Kanban server is running' });
 });
 app.use('/api/auth', authRoutes);
+app.use('/api/boards', boardRoutes);
 
 // Socket.io Auth & Connection
 io.use(protectSocket);
