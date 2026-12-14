@@ -80,3 +80,62 @@ export const getBoardById = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+// @desc    Rename a board
+// @route   PUT /api/boards/:id
+export const updateBoard = async (req, res) => {
+  try {
+    const { title } = req.body;
+    if (!title) {
+      return res.status(400).json({ message: 'New board title is required' });
+    }
+
+    const board = await Board.findById(req.params.id);
+    if (!board) {
+      return res.status(404).json({ message: 'Board not found' });
+    }
+
+    // Only board admins can rename the board
+    const member = board.members.find(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+
+    if (!member || member.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied: Only admins can rename this board' });
+    }
+
+    board.title = title;
+    await board.save();
+
+    res.json(board);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Delete a board along with all its columns and tasks
+// @route   DELETE /api/boards/:id
+export const deleteBoard = async (req, res) => {
+  try {
+    const board = await Board.findById(req.params.id);
+    if (!board) {
+      return res.status(404).json({ message: 'Board not found' });
+    }
+
+    // Strictly check if the logged-in user is the original owner
+    if (board.owner.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Access denied: Only the board owner can delete it' });
+    }
+
+    // Delete all tasks, all columns, and the board concurrently
+    await Promise.all([
+      Task.deleteMany({ boardId: board._id }),
+      Column.deleteMany({ boardId: board._id }),
+      board.deleteOne(),
+    ]);
+
+    res.json({ message: 'Board and all associated data deleted', boardId: board._id });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
