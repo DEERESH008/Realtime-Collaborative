@@ -8,6 +8,7 @@ import authRoutes from './routes/authRoutes.js';
 import { protectSocket } from './middleware/authMiddleware.js';
 import boardRoutes from './routes/boardRoutes.js';
 import columnRoutes from './routes/columnRoutes.js';
+import taskRoutes from './routes/taskRoutes.js';
 
 
 dotenv.config();
@@ -33,6 +34,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/boards', boardRoutes);
 app.use('/api/columns', columnRoutes);
+app.use('/api/tasks', taskRoutes);
 
 // Socket.io Auth & Connection
 io.use(protectSocket);
