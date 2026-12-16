@@ -25,7 +25,10 @@ export const protect = async (req, res, next) => {
 
 export const protectSocket = async (socket, next) => {
   try {
-    const token = socket.handshake.auth?.token;
+    // Support both React client (auth.token) and Postman testing (query.token)
+    const token =
+      socket.handshake.auth?.token || socket.handshake.query?.token;
+
     if (!token) {
       return next(new Error('Authentication error: No token provided'));
     }
@@ -42,3 +45,4 @@ export const protectSocket = async (socket, next) => {
     next(new Error('Authentication error: Invalid token'));
   }
 };
+

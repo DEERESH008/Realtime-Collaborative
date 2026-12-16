@@ -1,5 +1,5 @@
 import express from 'express';
-import { createBoard, getMyBoards ,getBoardById ,updateBoard,deleteBoard} from '../controllers/boardController.js';
+import { createBoard, getMyBoards ,getBoardById ,updateBoard,deleteBoard ,addBoardMember} from '../controllers/boardController.js';
 import { protect } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -13,4 +13,6 @@ router
   .get(getBoardById)
   .put(updateBoard)
   .delete(deleteBoard);
+
+  router.post('/:id/members', addBoardMember);
 export default router;

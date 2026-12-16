@@ -9,6 +9,7 @@ import { protectSocket } from './middleware/authMiddleware.js';
 import boardRoutes from './routes/boardRoutes.js';
 import columnRoutes from './routes/columnRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
+import setupSocket from './socket/socketHandler.js';
 
 
 dotenv.config();
@@ -46,6 +47,9 @@ io.on('connection', (socket) => {
     console.log(`User disconnected: ${socket.user.name} (${socket.id})`);
   });
 });
+
+io.use(protectSocket);
+setupSocket(io);
 
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {

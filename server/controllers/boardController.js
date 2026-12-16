@@ -1,6 +1,7 @@
 import Board from '../models/Board.js';
 import Column from '../models/Column.js';
 import Task from '../models/Task.js';
+import User from '../models/User.js';
 
 // @desc    Create a new board with 3 default columns
 // @route   POST /api/boards
@@ -135,6 +136,60 @@ export const deleteBoard = async (req, res) => {
     ]);
 
     res.json({ message: 'Board and all associated data deleted', boardId: board._id });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+
+// @desc    Invite a user to a board by email
+// @route   POST /api/boards/:id/members
+export const addBoardMember = async (req, res) => {
+  try {
+    const { email, role } = req.body;
+    if (!email) {
+      return res.status(400).json({ message: 'User email is required' });
+    }
+
+    const board = await Board.findById(req.params.id);
+    if (!board) {
+      return res.status(404).json({ message: 'Board not found' });
+    }
+
+    // Only board admins can invite new members
+    const requester = board.members.find(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!requester || requester.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied: Only admins can invite members' });
+    }
+
+    // Find the user being invited
+    const userToInvite = await User.findOne({ email: email.toLowerCase().trim() });
+    if (!userToInvite) {
+      return res.status(404).json({ message: 'No user found with that email' });
+    }
+
+    // Prevent duplicate membership
+    const alreadyMember = board.members.some(
+      (m) => m.user.toString() === userToInvite._id.toString()
+    );
+    if (alreadyMember) {
+      return res.status(400).json({ message: 'User is already a member of this board' });
+    }
+
+    board.members.push({
+      user: userToInvite._id,
+      role: role || 'editor',
+    });
+    await board.save();
+
+    const updatedBoard = await Board.findById(board._id).populate(
+      'members.user',
+      'name email'
+    );
+
+    res.status(201).json(updatedBoard);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
