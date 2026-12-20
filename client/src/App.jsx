@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
+import BoardView from './pages/BoardView';
 
 const ProtectedRoute = ({ children }) => {
   const { user } = useAuth();
@@ -28,7 +29,7 @@ export default function App() {
             path="/board/:id"
             element={
               <ProtectedRoute>
-                <div style={{ padding: '2rem' }}>Board View Coming Next!</div>
+                <BoardView />
               </ProtectedRoute>
             }
           />
