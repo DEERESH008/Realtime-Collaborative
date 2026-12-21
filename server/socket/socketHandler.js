@@ -11,6 +11,19 @@ const setupSocket = (io) => {
 
     // 1. JOIN BOARD ROOM & TRACK ONLINE PRESENCE
     socket.on('join_board', (boardId) => {
+      // Leave any previous board room if switching boards on the same socket
+      if (socket.currentBoardId && socket.currentBoardId !== boardId) {
+        const oldBoardId = socket.currentBoardId;
+        socket.leave(`board:${oldBoardId}`);
+        if (boardUsers.has(oldBoardId)) {
+          boardUsers.get(oldBoardId).delete(socket.id);
+          io.to(`board:${oldBoardId}`).emit(
+            'online_users_updated',
+            Array.from(boardUsers.get(oldBoardId).values())
+          );
+        }
+      }
+
       socket.join(`board:${boardId}`);
       socket.currentBoardId = boardId;
 
@@ -22,16 +35,15 @@ const setupSocket = (io) => {
         name: socket.user.name,
       });
 
-      // Broadcast updated list of online users in this board
       const onlineList = Array.from(boardUsers.get(boardId).values());
       io.to(`board:${boardId}`).emit('online_users_updated', onlineList);
 
-      // Send any currently locked cards on this board to the user who just joined
       const currentBoardLocks = Array.from(activeLocks.values()).filter(
         (lock) => lock.boardId === boardId
       );
       socket.emit('initial_locks', currentBoardLocks);
     });
+
 
     // 2. BROADCAST BOARD CHANGES (Tasks & Columns)
     socket.on('board_action', ({ boardId, type, payload }) => {

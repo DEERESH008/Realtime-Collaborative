@@ -184,10 +184,12 @@ export const addBoardMember = async (req, res) => {
     });
     await board.save();
 
-    const updatedBoard = await Board.findById(board._id).populate(
-      'members.user',
-      'name email'
-    );
+      const updatedBoard = await Board.findById(board._id)
+      .populate('owner', 'name email')
+      .populate('members.user', 'name email');
+
+    res.status(201).json(updatedBoard);
+
 
     res.status(201).json(updatedBoard);
   } catch (error) {
