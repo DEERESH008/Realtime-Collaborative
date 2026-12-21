@@ -27,6 +27,14 @@
   gap: 12px;
 }
 
+.board-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+
 .board-back-btn {
   display: flex;
   align-items: center;
@@ -475,4 +483,26 @@
   padding: 5px 12px;
   border-radius: 999px;
 }
+
+/* Column Dragging Handle & Highlight */
+.column-header-draggable {
+  cursor: grab;
+  border-radius: 10px;
+  padding: 4px 6px;
+  transition: background-color 0.15s ease;
+}
+
+.column-header-draggable:hover {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.column-header-draggable:active {
+  cursor: grabbing;
+}
+
+.kanban-column-drop-target {
+  outline: 2px dashed #40916c;
+  background: rgba(255, 255, 255, 0.88);
+}
+
 

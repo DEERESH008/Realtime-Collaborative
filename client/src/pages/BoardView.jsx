@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { ArrowLeft, Plus, Trash2, UserPlus, Lock, X, Pencil ,Search} from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, UserPlus, Lock, X, Pencil ,Search ,GripVertical} from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import '../styles/board.css';
@@ -34,9 +34,13 @@ export default function BoardView() {
   const [draggedTask, setDraggedTask] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
 
+  const [draggedColIndex, setDraggedColIndex] = useState(null);
+  const [dragOverColIndex, setDragOverColIndex] = useState(null);
+
+
   const [searchQuery, setSearchQuery] = useState('');
-const [priorityFilter, setPriorityFilter] = useState('all');
-const [memberFilter, setMemberFilter] = useState('all');
+  const [priorityFilter, setPriorityFilter] = useState('all');
+  const [memberFilter, setMemberFilter] = useState('all');
 
 const isFiltering =
   searchQuery.trim() !== '' || priorityFilter !== 'all' || memberFilter !== 'all';
@@ -154,7 +158,9 @@ const isFiltering =
           ...prev,
           columnOrder: prev.columnOrder.filter((id) => id !== payload.columnId),
         }));
-      }
+      }else if (type === 'COLUMNS_REORDERED') {
+     setBoard((prev) => ({ ...prev, columnOrder: payload.columnOrder }));
+   }
     });
 
     return () => {
@@ -379,6 +385,31 @@ const isFiltering =
         alert(err.response?.data?.message || 'Failed to move card');
       });
   };
+  const handleColumnDrop = (e, destIndex) => {
+  e.preventDefault();
+  setDragOverColIndex(null);
+  if (draggedColIndex === null || draggedColIndex === destIndex) {
+    setDraggedColIndex(null);
+    return;
+  }
+
+  const previousOrder = board.columnOrder;
+  const newOrder = Array.from(orderedColumns.map((c) => c._id));
+  const [movedColId] = newOrder.splice(draggedColIndex, 1);
+  newOrder.splice(destIndex, 0, movedColId);
+
+  setDraggedColIndex(null);
+  setBoard((prev) => ({ ...prev, columnOrder: newOrder }));
+
+  api
+    .patch(`/boards/${boardId}/reorder-columns`, { columnOrder: newOrder })
+    .then(() => emitAction('COLUMNS_REORDERED', { columnOrder: newOrder }))
+    .catch((err) => {
+      setBoard((prev) => ({ ...prev, columnOrder: previousOrder }));
+      alert(err.response?.data?.message || 'Failed to reorder columns');
+    });
+};
+
   if (loading) {
     return (
       <div className="board-page" style={{ padding: '2rem' }}>
@@ -394,36 +425,52 @@ const isFiltering =
 
   return (
     <div className="board-page">
-      <header className="board-header">
-        <div className="board-header-left">
-          <button onClick={() => navigate('/dashboard')} className="board-back-btn">
-            <ArrowLeft size={15} /> Boards
-          </button>
-          <h2 className="board-title">{board.title}</h2>
+     <header className="board-header">
+     <div className="board-header-left">
+       <button onClick={() => navigate('/dashboard')} className="board-back-btn">
+         <ArrowLeft size={15} /> Boards
+       </button>
+       <h2 className="board-title">{board.title}</h2>
 
-          <div className="online-users-bar">
-            {onlineUsers.map((u) => (
-              <span key={u.userId} className="online-badge">
-                <span className="online-dot" />
-                {u.userId === user?._id ? `${u.name} (You)` : u.name}
-              </span>
-            ))}
-          </div>
-        </div>
+       <div className="online-users-bar">
+         {onlineUsers.map((u) => (
+           <span key={u.userId} className="online-badge">
+             <span className="online-dot" />
+             {u.userId === user?._id ? `${u.name} (You)` : u.name}
+           </span>
+         ))}
+       </div>
+     </div>
 
-        <form onSubmit={handleInvite} className="board-invite-form">
-          <input
-            type="email"
-            placeholder="Invite teammate by email..."
-            value={inviteEmail}
-            onChange={(e) => setInviteEmail(e.target.value)}
-            className="board-mini-input"
-          />
-          <button type="submit" className="board-pill-btn">
-            <UserPlus size={15} /> Invite
-          </button>
-        </form>
-      </header>
+     <div className="board-header-actions">
+       <form onSubmit={handleAddColumn} className="board-invite-form">
+         <input
+           type="text"
+           placeholder="+ New column title..."
+           value={newColTitle}
+           onChange={(e) => setNewColTitle(e.target.value)}
+           className="board-mini-input"
+         />
+         <button type="submit" className="board-pill-btn">
+           <Plus size={15} /> Add Column
+         </button>
+       </form>
+
+       <form onSubmit={handleInvite} className="board-invite-form">
+         <input
+           type="email"
+           placeholder="Invite teammate by email..."
+           value={inviteEmail}
+           onChange={(e) => setInviteEmail(e.target.value)}
+           className="board-mini-input"
+         />
+         <button type="submit" className="board-pill-btn">
+           <UserPlus size={15} /> Invite
+         </button>
+       </form>
+     </div>
+   </header>
+
             {/* Search & Priority/Member Filter Bar */}
       <div className="filter-toolbar">
         <div className="filter-group">
@@ -491,51 +538,77 @@ const isFiltering =
 
 
       <div className="board-columns-wrapper">
-        {orderedColumns.map((col) => {
-                    const colTasks = col.taskOrder
-            .map((taskId) => tasks.find((t) => t._id === taskId))
-            .filter(Boolean)
-            .filter((task) => {
-              const matchesSearch =
-                task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (task.description || '').toLowerCase().includes(searchQuery.toLowerCase());
-              const matchesPriority =
-                priorityFilter === 'all' || task.priority === priorityFilter;
-              const matchesMember =
-                memberFilter === 'all' ||
-                (memberFilter === 'unassigned' && !task.assignee) ||
-                task.assignee?._id === memberFilter;
+             {orderedColumns.map((col, colIndex) => {
+       const colTasks = col.taskOrder
+         .map((taskId) => tasks.find((t) => t._id === taskId))
+         .filter(Boolean)
+         .filter((task) => {
+           const matchesSearch =
+             task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+             (task.description || '').toLowerCase().includes(searchQuery.toLowerCase());
+           const matchesPriority =
+             priorityFilter === 'all' || task.priority === priorityFilter;
+           const matchesMember =
+             memberFilter === 'all' ||
+             (memberFilter === 'unassigned' && !task.assignee) ||
+             task.assignee?._id === memberFilter;
 
-              return matchesSearch && matchesPriority && matchesMember;
-            });
+           return matchesSearch && matchesPriority && matchesMember;
+         });
 
-
-          return (
-            <div
-              key={col._id}
-              className="kanban-column"
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOverCol(col._id);
-              }}
-              onDragLeave={() => setDragOverCol(null)}
-              onDrop={(e) => handleDropOnColumn(e, col._id, colTasks.length)}
-            >
-              <div className="column-header">
-                <h3 className="column-title">
-                  {col.title}
-                  <span className="column-count">{colTasks.length}</span>
-                </h3>
-                <button
-                  onClick={() => handleDeleteColumn(col._id)}
-                  className="icon-btn"
-                  title="Delete column"
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-
-              <div
+       return (
+         <div
+           key={col._id}
+           className={`kanban-column ${
+             dragOverColIndex === colIndex ? 'kanban-column-drop-target' : ''
+           }`}
+           onDragOver={(e) => {
+             e.preventDefault();
+             if (draggedTask) {
+               setDragOverCol(col._id);
+             } else if (draggedColIndex !== null) {
+               setDragOverColIndex(colIndex);
+             }
+           }}
+           onDragLeave={() => {
+             setDragOverCol(null);
+             setDragOverColIndex(null);
+           }}
+           onDrop={(e) => {
+             if (draggedTask) {
+               handleDropOnColumn(e, col._id, colTasks.length);
+             } else if (draggedColIndex !== null) {
+               handleColumnDrop(e, colIndex);
+             }
+           }}
+         >
+           <div
+             draggable={!isFiltering}
+             onDragStart={(e) => {
+               e.stopPropagation();
+               setDraggedColIndex(colIndex);
+               e.dataTransfer.effectAllowed = 'move';
+             }}
+             onDragEnd={() => {
+               setDraggedColIndex(null);
+               setDragOverColIndex(null);
+             }}
+             className="column-header column-header-draggable"
+           >
+             <h3 className="column-title">
+               <GripVertical size={15} style={{ color: '#5c756a' }} />
+               {col.title}
+               <span className="column-count">{colTasks.length}</span>
+             </h3>
+             <button
+               onClick={() => handleDeleteColumn(col._id)}
+               className="icon-btn"
+               title="Delete column"
+             >
+               <Trash2 size={15} />
+             </button>
+           </div>
+      <div
                 className={`task-list ${
                   dragOverCol === col._id ? 'task-list-dragging-over' : ''
                 }`}
@@ -652,18 +725,7 @@ const isFiltering =
           );
         })}
 
-        <form onSubmit={handleAddColumn} className="add-column-box">
-          <input
-            type="text"
-            placeholder="+ New column title..."
-            value={newColTitle}
-            onChange={(e) => setNewColTitle(e.target.value)}
-            className="add-task-input"
-          />
-          <button type="submit" className="board-pill-btn">
-            <Plus size={15} /> Add Column
-          </button>
-        </form>
+   
       </div>
 
       {editingTask && (
