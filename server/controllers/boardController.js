@@ -196,3 +196,35 @@ export const addBoardMember = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+// @desc    Reorder columns on a board
+// @route   PATCH /api/boards/:id/reorder-columns
+export const reorderColumns = async (req, res) => {
+  try {
+    const { columnOrder } = req.body;
+    if (!Array.isArray(columnOrder)) {
+      return res.status(400).json({ message: 'columnOrder array is required' });
+    }
+
+    const board = await Board.findById(req.params.id);
+    if (!board) {
+      return res.status(404).json({ message: 'Board not found' });
+    }
+
+    // Only admins or editors can reorder columns
+    const member = board.members.find(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!member || member.role === 'viewer') {
+      return res.status(403).json({ message: 'Access denied: Insufficient permissions' });
+    }
+
+    board.columnOrder = columnOrder;
+    await board.save();
+
+    res.json({ message: 'Columns reordered', columnOrder: board.columnOrder });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
