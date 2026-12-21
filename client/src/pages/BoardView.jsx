@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { ArrowLeft, Plus, Trash2, UserPlus, Lock, X, Pencil } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, UserPlus, Lock, X, Pencil ,Search} from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import '../styles/board.css';
@@ -33,6 +33,14 @@ export default function BoardView() {
 
   const [draggedTask, setDraggedTask] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+const [priorityFilter, setPriorityFilter] = useState('all');
+const [memberFilter, setMemberFilter] = useState('all');
+
+const isFiltering =
+  searchQuery.trim() !== '' || priorityFilter !== 'all' || memberFilter !== 'all';
+
   useEffect(() => {
     const fetchBoardData = async () => {
       try {
@@ -416,12 +424,91 @@ export default function BoardView() {
           </button>
         </form>
       </header>
+            {/* Search & Priority/Member Filter Bar */}
+      <div className="filter-toolbar">
+        <div className="filter-group">
+          <div className="search-box">
+            <Search size={15} className="search-icon" />
+            <input
+              type="text"
+              placeholder="Search cards..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="search-input"
+            />
+          </div>
+
+          {['all', 'high', 'medium', 'low'].map((level) => (
+            <button
+              key={level}
+              type="button"
+              onClick={() => setPriorityFilter(level)}
+              className={`filter-pill ${
+                priorityFilter === level ? 'filter-pill-active' : ''
+              }`}
+            >
+              {level === 'all'
+                ? 'All Priorities'
+                : `${level[0].toUpperCase() + level.slice(1)}`}
+            </button>
+          ))}
+
+          <select
+            value={memberFilter}
+            onChange={(e) => setMemberFilter(e.target.value)}
+            className="filter-select"
+          >
+            <option value="all">All Members</option>
+            <option value="unassigned">Unassigned</option>
+            {board.members?.map((m) => (
+              <option key={m.user._id} value={m.user._id}>
+                {m.user.name}
+              </option>
+            ))}
+          </select>
+
+          {isFiltering && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setPriorityFilter('all');
+                setMemberFilter('all');
+              }}
+              className="filter-pill"
+            >
+              Clear Filters
+            </button>
+          )}
+        </div>
+
+        {isFiltering && (
+          <span className="filter-warning">
+            Filtering active — clear filters to drag & reorder cards
+          </span>
+        )}
+      </div>
+
 
       <div className="board-columns-wrapper">
         {orderedColumns.map((col) => {
-          const colTasks = col.taskOrder
+                    const colTasks = col.taskOrder
             .map((taskId) => tasks.find((t) => t._id === taskId))
-            .filter(Boolean);
+            .filter(Boolean)
+            .filter((task) => {
+              const matchesSearch =
+                task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                (task.description || '').toLowerCase().includes(searchQuery.toLowerCase());
+              const matchesPriority =
+                priorityFilter === 'all' || task.priority === priorityFilter;
+              const matchesMember =
+                memberFilter === 'all' ||
+                (memberFilter === 'unassigned' && !task.assignee) ||
+                task.assignee?._id === memberFilter;
+
+              return matchesSearch && matchesPriority && matchesMember;
+            });
+
 
           return (
             <div
