@@ -504,5 +504,87 @@
   outline: 2px dashed #40916c;
   background: rgba(255, 255, 255, 0.88);
 }
+/* Inline Column Rename Input */
+.column-rename-input {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1.5px solid #40916c;
+  background: #ffffff;
+  color: #1b2e26;
+  font-size: 0.95rem;
+  font-weight: 700;
+  width: 175px;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(64, 145, 108, 0.18);
+}
+
+
+/* Task Card Footer (Priority + Due Date + Assignee) */
+.task-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.task-badges-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.due-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.due-badge-overdue {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.assignee-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 3px;
+  border-radius: 999px;
+  background: rgba(45, 106, 79, 0.12);
+  color: #1b4332;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.assignee-avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #2d6a4f;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  text-transform: uppercase;
+}
+
+.modal-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #466357;
+  margin-bottom: -6px;
+}
 
 

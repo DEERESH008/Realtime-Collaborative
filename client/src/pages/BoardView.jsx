@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { ArrowLeft, Plus, Trash2, UserPlus, Lock, X, Pencil ,Search ,GripVertical} from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, UserPlus, Lock, X, Pencil ,Search ,GripVertical ,Calendar , Users } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import '../styles/board.css';
@@ -25,17 +25,33 @@ export default function BoardView() {
   const [editDesc, setEditDesc] = useState('');
   const [editPriority, setEditPriority] = useState('medium');
 
+  const [editAssignee, setEditAssignee] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+
+
   const [newColTitle, setNewColTitle] = useState('');
   const [activeTaskCol, setActiveTaskCol] = useState(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState('medium');
   const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState('editor');
+const [showMembersModal, setShowMembersModal] = useState(false);
+
+const currentMember = board?.members?.find(
+  (m) => m.user._id === user?._id
+);
+const isCurrentUserAdmin = currentMember?.role === 'admin';
+
 
   const [draggedTask, setDraggedTask] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
 
   const [draggedColIndex, setDraggedColIndex] = useState(null);
   const [dragOverColIndex, setDragOverColIndex] = useState(null);
+
+  const [editingColId, setEditingColId] = useState(null);
+  const [editingColTitle, setEditingColTitle] = useState('');
+
 
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -160,7 +176,10 @@ const isFiltering =
         }));
       }else if (type === 'COLUMNS_REORDERED') {
      setBoard((prev) => ({ ...prev, columnOrder: payload.columnOrder }));
-   }
+                                             }else if (type === 'COLUMN_UPDATED') {
+     setColumns((prev) =>
+       prev.map((c) => (c._id === payload._id ? payload : c))
+     );}
     });
 
     return () => {
@@ -181,6 +200,8 @@ const isFiltering =
     setEditTitle(task.title);
     setEditDesc(task.description || '');
     setEditPriority(task.priority);
+    setEditAssignee(task.assignee?._id || '');
+    setEditDueDate(task.dueDate ? task.dueDate.slice(0, 10) : '');
   };
 
   const handleCloseModal = () => {
@@ -190,22 +211,27 @@ const isFiltering =
     }
   };
 
-  const handleSaveTask = async (e) => {
-    e.preventDefault();
-    if (!editTitle.trim() || !editingTask) return;
-    try {
-      const { data: updatedTask } = await api.put(`/tasks/${editingTask._id}`, {
-        title: editTitle,
-        description: editDesc,
-        priority: editPriority,
-      });
-      setTasks((prev) => prev.map((t) => (t._id === updatedTask._id ? updatedTask : t)));
-      emitAction('TASK_UPDATED', updatedTask);
-      handleCloseModal();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update task');
-    }
-  };
+ const handleSaveTask = async (e) => {
+  e.preventDefault();
+  if (!editTitle.trim() || !editingTask) return;
+  try {
+    const { data: updatedTask } = await api.put(`/tasks/${editingTask._id}`, {
+      title: editTitle,
+      description: editDesc,
+      priority: editPriority,
+      assignee: editAssignee || null,
+      dueDate: editDueDate || null,
+    });
+    setTasks((prev) => prev.map((t) => (t._id === updatedTask._id ? updatedTask : t)));
+    emitAction('TASK_UPDATED', updatedTask);
+    handleCloseModal();
+  } catch (err) {
+    alert(err.response?.data?.message || 'Failed to update task');
+  }
+};
+
+
+  //Column related handles
 
   const handleAddColumn = async (e) => {
     e.preventDefault();
@@ -239,6 +265,37 @@ const isFiltering =
       alert(err.response?.data?.message || 'Failed to delete column');
     }
   };
+
+  const handleRenameColumn = async (columnId) => {
+  const trimmedTitle = editingColTitle.trim();
+  const originalCol = columns.find((c) => c._id === columnId);
+
+  setEditingColId(null);
+
+  // Skip API call if empty or unchanged
+  if (!trimmedTitle || !originalCol || trimmedTitle === originalCol.title) {
+    return;
+  }
+
+  const previousColumns = columns;
+  setColumns((prev) =>
+    prev.map((c) => (c._id === columnId ? { ...c, title: trimmedTitle } : c))
+  );
+
+  try {
+    const { data: updatedCol } = await api.put(`/columns/${columnId}`, {
+      title: trimmedTitle,
+    });
+    setColumns((prev) =>
+      prev.map((c) => (c._id === columnId ? updatedCol : c))
+    );
+    emitAction('COLUMN_UPDATED', updatedCol);
+  } catch (err) {
+    setColumns(previousColumns);
+    alert(err.response?.data?.message || 'Failed to rename column');
+  }
+};
+
 
   const handleAddTask = async (e, columnId) => {
     e.preventDefault();
@@ -291,21 +348,47 @@ const isFiltering =
     }
   };
 
-  const handleInvite = async (e) => {
-    e.preventDefault();
-    if (!inviteEmail.trim()) return;
-    try {
-      const { data: updatedBoard } = await api.post(`/boards/${boardId}/members`, {
-        email: inviteEmail,
-        role: 'editor',
-      });
-      setBoard(updatedBoard);
-      setInviteEmail('');
-      alert('Member invited successfully!');
-    } catch (err) {
-      alert(err.response?.data?.message || 'Could not invite member');
-    }
-  };
+ const handleInvite = async (e) => {
+  e.preventDefault();
+  if (!inviteEmail.trim()) return;
+  try {
+    const { data: updatedBoard } = await api.post(`/boards/${boardId}/members`, {
+      email: inviteEmail,
+      role: inviteRole,
+    });
+    setBoard(updatedBoard);
+    setInviteEmail('');
+    setInviteRole('editor');
+    alert('Member invited successfully!');
+  } catch (err) {
+    alert(err.response?.data?.message || 'Could not invite member');
+  }
+};
+
+const handleChangeRole = async (targetUserId, newRole) => {
+  try {
+    const { data: updatedBoard } = await api.patch(
+      `/boards/${boardId}/members/${targetUserId}`,
+      { role: newRole }
+    );
+    setBoard(updatedBoard);
+  } catch (err) {
+    alert(err.response?.data?.message || 'Failed to update role');
+  }
+};
+
+const handleRemoveMember = async (targetUserId) => {
+  if (!window.confirm('Remove this member from the board?')) return;
+  try {
+    const { data: updatedBoard } = await api.delete(
+      `/boards/${boardId}/members/${targetUserId}`
+    );
+    setBoard(updatedBoard);
+  } catch (err) {
+    alert(err.response?.data?.message || 'Failed to remove member');
+  }
+};
+
   const handleDragStart = (e, taskId, sourceColId, sourceIndex) => {
     const lock = lockedCards[taskId];
     if (lock && lock.userId !== user?._id) {
@@ -456,18 +539,38 @@ const isFiltering =
          </button>
        </form>
 
-       <form onSubmit={handleInvite} className="board-invite-form">
-         <input
-           type="email"
-           placeholder="Invite teammate by email..."
-           value={inviteEmail}
-           onChange={(e) => setInviteEmail(e.target.value)}
-           className="board-mini-input"
-         />
-         <button type="submit" className="board-pill-btn">
-           <UserPlus size={15} /> Invite
-         </button>
-       </form>
+    <button
+  type="button"
+  onClick={() => setShowMembersModal(true)}
+  className="board-back-btn"
+>
+  <Users size={15} /> Members ({board.members?.length || 1})
+</button>
+
+{isCurrentUserAdmin && (
+  <form onSubmit={handleInvite} className="board-invite-form">
+    <input
+      type="email"
+      placeholder="Invite by email..."
+      value={inviteEmail}
+      onChange={(e) => setInviteEmail(e.target.value)}
+      className="board-mini-input"
+    />
+    <select
+      value={inviteRole}
+      onChange={(e) => setInviteRole(e.target.value)}
+      className="filter-select"
+    >
+      <option value="editor">Editor</option>
+      <option value="viewer">Viewer</option>
+      <option value="admin">Admin</option>
+    </select>
+    <button type="submit" className="board-pill-btn">
+      <UserPlus size={15} /> Invite
+    </button>
+  </form>
+)}
+
      </div>
    </header>
 
@@ -582,8 +685,8 @@ const isFiltering =
              }
            }}
          >
-           <div
-             draggable={!isFiltering}
+                <div
+             draggable={!isFiltering && editingColId !== col._id}
              onDragStart={(e) => {
                e.stopPropagation();
                setDraggedColIndex(colIndex);
@@ -595,11 +698,38 @@ const isFiltering =
              }}
              className="column-header column-header-draggable"
            >
-             <h3 className="column-title">
-               <GripVertical size={15} style={{ color: '#5c756a' }} />
-               {col.title}
-               <span className="column-count">{colTasks.length}</span>
-             </h3>
+             {editingColId === col._id ? (
+               <input
+                 type="text"
+                 value={editingColTitle}
+                 onChange={(e) => setEditingColTitle(e.target.value)}
+                 onBlur={() => handleRenameColumn(col._id)}
+                 onKeyDown={(e) => {
+                   if (e.key === 'Enter') {
+                     e.preventDefault();
+                     handleRenameColumn(col._id);
+                   } else if (e.key === 'Escape') {
+                     setEditingColId(null);
+                   }
+                 }}
+                 onClick={(e) => e.stopPropagation()}
+                 autoFocus
+                 className="column-rename-input"
+               />
+             ) : (
+               <h3
+                 className="column-title"
+                 onDoubleClick={() => {
+                   setEditingColId(col._id);
+                   setEditingColTitle(col.title);
+                 }}
+                 title="Double-click to rename"
+               >
+                 <GripVertical size={15} style={{ color: '#5c756a' }} />
+                 {col.title}
+                 <span className="column-count">{colTasks.length}</span>
+               </h3>
+             )}
              <button
                onClick={() => handleDeleteColumn(col._id)}
                className="icon-btn"
@@ -608,6 +738,7 @@ const isFiltering =
                <Trash2 size={15} />
              </button>
            </div>
+
       <div
                 className={`task-list ${
                   dragOverCol === col._id ? 'task-list-dragging-over' : ''
@@ -671,9 +802,40 @@ const isFiltering =
                         <p className="task-desc">{task.description}</p>
                       )}
 
-                      <span className={`priority-badge priority-${task.priority}`}>
-                        {task.priority}
-                      </span>
+                     <div className="task-card-footer">
+                       <div className="task-badges-left">
+                     <span className={`priority-badge priority-${task.priority}`}>
+                               {task.priority}
+                                  </span>
+
+    {task.dueDate && (() => {
+      const due = new Date(task.dueDate);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const isOverdue = due < today;
+
+      return (
+        <span
+          className={`due-badge ${isOverdue ? 'due-badge-overdue' : ''}`}
+          title={isOverdue ? 'Overdue' : 'Due date'}
+        >
+          <Calendar size={11} />
+          {due.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+        </span>
+      );
+    })()}
+  </div>
+
+  {task.assignee && (
+    <span className="assignee-chip" title={`Assigned to ${task.assignee.name}`}>
+      <span className="assignee-avatar">
+        {task.assignee.name?.[0] || '?'}
+      </span>
+      {task.assignee.name.split(' ')[0]}
+    </span>
+  )}
+</div>
+
                     </div>
                   );
                 })}
@@ -768,6 +930,29 @@ const isFiltering =
               <option value="high">High Priority</option>
             </select>
 
+            <label className="modal-label">Assignee</label>
+                 <select
+  value={editAssignee}
+  onChange={(e) => setEditAssignee(e.target.value)}
+  className="add-task-input"
+>
+  <option value="">Unassigned</option>
+  {board.members?.map((m) => (
+    <option key={m.user._id} value={m.user._id}>
+      {m.user.name} ({m.role})
+    </option>
+  ))}
+</select>
+
+<label className="modal-label">Due Date</label>
+<input
+  type="date"
+  value={editDueDate}
+  onChange={(e) => setEditDueDate(e.target.value)}
+  className="add-task-input"
+/>
+
+
             <div className="modal-actions">
               <button type="button" onClick={handleCloseModal} className="board-back-btn">
                 Cancel
@@ -779,6 +964,83 @@ const isFiltering =
           </form>
         </div>
       )}
+
+      {showMembersModal && (
+  <div onClick={() => setShowMembersModal(false)} className="modal-backdrop">
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="modal-glass-card"
+    >
+      <div className="modal-header">
+        <h3 style={{ margin: 0 }}>Board Members & Roles</h3>
+        <button
+          type="button"
+          onClick={() => setShowMembersModal(false)}
+          className="icon-btn"
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        {board.members?.map((m) => {
+          const isBoardOwner = board.owner?._id === m.user._id;
+          return (
+            <div
+              key={m.user._id}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '8px 10px',
+                borderRadius: '10px',
+                background: 'rgba(255,255,255,0.6)',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 600, fontSize: '13.5px' }}>
+                  {m.user.name} {isBoardOwner && '(Owner)'}
+                </div>
+                <div style={{ fontSize: '12px', color: '#4a6358' }}>
+                  {m.user.email}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {isCurrentUserAdmin && !isBoardOwner ? (
+                  <>
+                    <select
+                      value={m.role}
+                      onChange={(e) => handleChangeRole(m.user._id, e.target.value)}
+                      className="filter-select"
+                    >
+                      <option value="admin">Admin</option>
+                      <option value="editor">Editor</option>
+                      <option value="viewer">Viewer</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveMember(m.user._id)}
+                      className="icon-btn"
+                      title="Remove member"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </>
+                ) : (
+                  <span className="priority-badge priority-low">
+                    {m.role}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  </div>
+)}
+
     </div>
   );
 }
