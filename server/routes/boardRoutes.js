@@ -1,5 +1,6 @@
 import express from 'express';
-import { createBoard, getMyBoards ,getBoardById ,updateBoard,deleteBoard ,addBoardMember,reorderColumns} from '../controllers/boardController.js';
+import { createBoard, getMyBoards ,getBoardById ,updateBoard,deleteBoard ,addBoardMember,reorderColumns ,updateMemberRole,
+  removeBoardMember,} from '../controllers/boardController.js';
 import { protect } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -16,4 +17,9 @@ router
 
   router.post('/:id/members', addBoardMember);
   router.patch('/:id/reorder-columns', reorderColumns);
+
+  router
+  .route('/:id/members/:userId')
+  .patch(updateMemberRole)
+  .delete(removeBoardMember);
 export default router;

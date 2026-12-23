@@ -228,3 +228,86 @@ export const reorderColumns = async (req, res) => {
   }
 };
 
+// @desc    Update a board member's role (admin, editor, viewer)
+// @route   PATCH /api/boards/:id/members/:userId
+export const updateMemberRole = async (req, res) => {
+  try {
+    const { role } = req.body;
+    if (!['admin', 'editor', 'viewer'].includes(role)) {
+      return res.status(400).json({ message: 'Invalid role' });
+    }
+
+    const board = await Board.findById(req.params.id);
+    if (!board) {
+      return res.status(404).json({ message: 'Board not found' });
+    }
+
+    // Only board admins can change roles
+    const requester = board.members.find(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!requester || requester.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied: Only admins can change roles' });
+    }
+
+    // Prevent demoting the original board owner
+    if (board.owner.toString() === req.params.userId) {
+      return res.status(400).json({ message: 'Cannot change the role of the board owner' });
+    }
+
+    const targetMember = board.members.find(
+      (m) => m.user.toString() === req.params.userId
+    );
+    if (!targetMember) {
+      return res.status(404).json({ message: 'Member not found on this board' });
+    }
+
+    targetMember.role = role;
+    await board.save();
+
+    const updatedBoard = await Board.findById(board._id)
+      .populate('owner', 'name email')
+      .populate('members.user', 'name email');
+
+    res.json(updatedBoard);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Remove a member from a board
+// @route   DELETE /api/boards/:id/members/:userId
+export const removeBoardMember = async (req, res) => {
+  try {
+    const board = await Board.findById(req.params.id);
+    if (!board) {
+      return res.status(404).json({ message: 'Board not found' });
+    }
+
+    const requester = board.members.find(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!requester || requester.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied: Only admins can remove members' });
+    }
+
+    if (board.owner.toString() === req.params.userId) {
+      return res.status(400).json({ message: 'Cannot remove the board owner' });
+    }
+
+    board.members = board.members.filter(
+      (m) => m.user.toString() !== req.params.userId
+    );
+    await board.save();
+
+    const updatedBoard = await Board.findById(board._id)
+      .populate('owner', 'name email')
+      .populate('members.user', 'name email');
+
+    res.json(updatedBoard);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+
