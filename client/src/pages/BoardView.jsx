@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { ArrowLeft, Plus, Trash2, UserPlus, Lock, X, Pencil ,Search ,GripVertical ,Calendar , Users } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, UserPlus, Lock, X, Pencil ,Search ,GripVertical ,Calendar , Users ,History } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import '../styles/board.css';
@@ -37,10 +37,25 @@ export default function BoardView() {
   const [inviteRole, setInviteRole] = useState('editor');
 const [showMembersModal, setShowMembersModal] = useState(false);
 
+const [activities, setActivities] = useState([]);
+const [showActivityDrawer, setShowActivityDrawer] = useState(false);
+
+
 const currentMember = board?.members?.find(
   (m) => m.user._id === user?._id
 );
 const isCurrentUserAdmin = currentMember?.role === 'admin';
+
+const isViewer = currentMember?.role === 'viewer';
+const [toast, setToast] = useState(null); // { message, isError }
+
+const showToast = (message, isError = false) => {
+  setToast({ message, isError });
+  setTimeout(() => {
+    setToast((prev) => (prev?.message === message ? null : prev));
+  }, 3200);
+};
+
 
 
   const [draggedTask, setDraggedTask] = useState(null);
@@ -64,10 +79,15 @@ const isFiltering =
   useEffect(() => {
     const fetchBoardData = async () => {
       try {
-        const { data } = await api.get(`/boards/${boardId}`);
-        setBoard(data.board);
-        setColumns(data.columns);
-        setTasks(data.tasks);
+        const [boardRes, activityRes] = await Promise.all([
+  api.get(`/boards/${boardId}`),
+  api.get(`/boards/${boardId}/activities`),
+]);
+         setBoard(boardRes.data.board);
+         setColumns(boardRes.data.columns);
+         setTasks(boardRes.data.tasks);
+         setActivities(activityRes.data);
+
       } catch (err) {
         alert(err.response?.data?.message || 'Failed to load board');
         navigate('/dashboard');
@@ -111,10 +131,12 @@ const isFiltering =
       });
     });
 
-    socket.on('lock_rejected', ({ lockedBy }) => {
-      alert(`This card is currently being edited by ${lockedBy}.`);
-      setEditingTask(null);
-    });
+   socket.on('lock_rejected', ({ taskId, lockedBy, action }) => {
+   alert(`This card is currently being ${action || 'edited'} by ${lockedBy}.`);
+   setEditingTask(null);
+   setDraggedTask((prev) => (prev?.taskId === taskId ? null : prev));
+ });
+
     socket.on('board_updated', ({ type, payload }) => {
       if (type === 'TASK_CREATED') {
         setTasks((prev) => [...prev, payload.task]);
@@ -182,6 +204,11 @@ const isFiltering =
      );}
     });
 
+    socket.on('activity_added', (newActivity) => {
+  setActivities((prev) => [newActivity, ...prev].slice(0, 50));
+});
+
+
     return () => {
       socket.disconnect();
     };
@@ -191,6 +218,7 @@ const isFiltering =
   };
 
   const handleOpenCard = (task) => {
+    if (isViewer) return;
     const lock = lockedCards[task._id];
     if (lock && lock.userId !== user?._id) {
       return alert(`Locked: ${lock.userName} is currently editing this card.`);
@@ -250,21 +278,26 @@ const isFiltering =
     }
   };
 
-  const handleDeleteColumn = async (columnId) => {
-    if (!window.confirm('Delete this column and all its tasks?')) return;
-    try {
-      await api.delete(`/columns/${columnId}`);
-      setColumns((prev) => prev.filter((c) => c._id !== columnId));
-      setTasks((prev) => prev.filter((t) => t.columnId !== columnId));
-      setBoard((prev) => ({
-        ...prev,
-        columnOrder: prev.columnOrder.filter((id) => id !== columnId),
-      }));
-      emitAction('COLUMN_DELETED', { columnId });
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete column');
-    }
-  };
+const handleDeleteColumn = async (columnId) => {
+  if (!window.confirm('Delete this column and all its tasks?')) return;
+  const targetCol = columns.find((c) => c._id === columnId);
+  try {
+    await api.delete(`/columns/${columnId}`);
+    setColumns((prev) => prev.filter((c) => c._id !== columnId));
+    setTasks((prev) => prev.filter((t) => t.columnId !== columnId));
+    setBoard((prev) => ({
+      ...prev,
+      columnOrder: prev.columnOrder.filter((id) => id !== columnId),
+    }));
+    emitAction('COLUMN_DELETED', {
+      columnId,
+      columnTitle: targetCol?.title,
+    });
+  } catch (err) {
+    alert(err.response?.data?.message || 'Failed to delete column');
+  }
+};
+
 
   const handleRenameColumn = async (columnId) => {
   const trimmedTitle = editingColTitle.trim();
@@ -322,31 +355,36 @@ const isFiltering =
       alert(err.response?.data?.message || 'Failed to create task');
     }
   };
+const handleDeleteTask = async (e, taskId, columnId) => {
+  e.stopPropagation();
+  const lock = lockedCards[taskId];
+  if (lock && lock.userId !== user?._id) {
+    return alert(`Cannot delete: ${lock.userName} is currently editing this card.`);
+  }
+  if (!window.confirm('Are you sure you want to delete this task card?')) {
+    return;
+  }
+  const targetTask = tasks.find((t) => t._id === taskId);
+  try {
+    await api.delete(`/tasks/${taskId}`);
+    setTasks((prev) => prev.filter((t) => t._id !== taskId));
+    setColumns((prev) =>
+      prev.map((col) =>
+        col._id === columnId
+          ? { ...col, taskOrder: col.taskOrder.filter((id) => id !== taskId) }
+          : col
+      )
+    );
+    emitAction('TASK_DELETED', {
+      taskId,
+      columnId,
+      taskTitle: targetTask?.title,
+    });
+  } catch (err) {
+    alert(err.response?.data?.message || 'Failed to delete task');
+  }
+};
 
-  const handleDeleteTask = async (e, taskId, columnId) => {
-    e.stopPropagation();
-    const lock = lockedCards[taskId];
-    if (lock && lock.userId !== user?._id) {
-      return alert(`Cannot delete: ${lock.userName} is currently editing this card.`);
-    }
-    if (!window.confirm('Are you sure you want to delete this task card?')) {
-      return;
-    }
-    try {
-      await api.delete(`/tasks/${taskId}`);
-      setTasks((prev) => prev.filter((t) => t._id !== taskId));
-      setColumns((prev) =>
-        prev.map((col) =>
-          col._id === columnId
-            ? { ...col, taskOrder: col.taskOrder.filter((id) => id !== taskId) }
-            : col
-        )
-      );
-      emitAction('TASK_DELETED', { taskId, columnId });
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete task');
-    }
-  };
 
  const handleInvite = async (e) => {
   e.preventDefault();
@@ -395,6 +433,7 @@ const handleRemoveMember = async (targetUserId) => {
       e.preventDefault();
       return alert(`Cannot move: ${lock.userName} is currently editing this card.`);
     }
+    socketRef.current?.emit('lock_card', { boardId, taskId, action: 'moving' });
     setDraggedTask({ taskId, sourceColId, sourceIndex });
     e.dataTransfer.effectAllowed = 'move';
   };
@@ -406,6 +445,7 @@ const handleRemoveMember = async (targetUserId) => {
 
     const { taskId, sourceColId, sourceIndex } = draggedTask;
     setDraggedTask(null);
+    socketRef.current?.emit('unlock_card', { boardId, taskId });
 
     const targetIndex = destIndex !== undefined ? destIndex : 0;
     if (sourceColId === destColId && sourceIndex === targetIndex) return;
@@ -452,11 +492,18 @@ const handleRemoveMember = async (targetUserId) => {
       );
     }
 
+      const movedTask = tasks.find((t) => t._id === taskId);
+    const sourceCol = columns.find((c) => c._id === sourceColId);
+    const destCol = columns.find((c) => c._id === destColId);
+
     const movePayload = {
       taskId,
-      sourceColumnId: sourceColId,
-      destColumnId: destColId,
-      destinationIndex: targetIndex,
+       taskTitle: movedTask?.title,
+  sourceColumnId: sourceColId,
+  sourceColumnTitle: sourceCol?.title,
+  destColumnId: destColId,
+  destColumnTitle: destCol?.title,
+  destinationIndex: targetIndex,
     };
 
     api
@@ -525,53 +572,65 @@ const handleRemoveMember = async (targetUserId) => {
        </div>
      </div>
 
-     <div className="board-header-actions">
-       <form onSubmit={handleAddColumn} className="board-invite-form">
-         <input
-           type="text"
-           placeholder="+ New column title..."
-           value={newColTitle}
-           onChange={(e) => setNewColTitle(e.target.value)}
-           className="board-mini-input"
-         />
-         <button type="submit" className="board-pill-btn">
-           <Plus size={15} /> Add Column
-         </button>
-       </form>
+        <div className="board-header-actions">
+          <button
+            type="button"
+            onClick={() => setShowActivityDrawer(true)}
+            className="board-back-btn"
+          >
+            <History size={15} /> Activity
+          </button>
 
-    <button
-  type="button"
-  onClick={() => setShowMembersModal(true)}
-  className="board-back-btn"
->
-  <Users size={15} /> Members ({board.members?.length || 1})
-</button>
+          <button
+            type="button"
+            onClick={() => setShowMembersModal(true)}
+            className="board-back-btn"
+          >
+            <Users size={15} /> Members ({board.members?.length || 1})
+          </button>
 
-{isCurrentUserAdmin && (
-  <form onSubmit={handleInvite} className="board-invite-form">
-    <input
-      type="email"
-      placeholder="Invite by email..."
-      value={inviteEmail}
-      onChange={(e) => setInviteEmail(e.target.value)}
-      className="board-mini-input"
-    />
-    <select
-      value={inviteRole}
-      onChange={(e) => setInviteRole(e.target.value)}
-      className="filter-select"
-    >
-      <option value="editor">Editor</option>
-      <option value="viewer">Viewer</option>
-      <option value="admin">Admin</option>
-    </select>
-    <button type="submit" className="board-pill-btn">
-      <UserPlus size={15} /> Invite
-    </button>
-  </form>
-)}
+          {isViewer ? (
+            <span className="viewer-badge">View Only</span>
+          ) : (
+            <form onSubmit={handleAddColumn} className="board-invite-form">
+              <input
+                type="text"
+                placeholder="+ New column title..."
+                value={newColTitle}
+                onChange={(e) => setNewColTitle(e.target.value)}
+                className="board-mini-input"
+              />
+              <button type="submit" className="board-pill-btn">
+                <Plus size={15} /> Add Column
+              </button>
+            </form>
+          )}
 
-     </div>
+          {isCurrentUserAdmin && (
+            <form onSubmit={handleInvite} className="board-invite-form">
+              <input
+                type="email"
+                placeholder="Invite by email..."
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                className="board-mini-input"
+              />
+              <select
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value)}
+                className="filter-select"
+              >
+                <option value="editor">Editor</option>
+                <option value="viewer">Viewer</option>
+                <option value="admin">Admin</option>
+              </select>
+              <button type="submit" className="board-pill-btn">
+                <UserPlus size={15} /> Invite
+              </button>
+            </form>
+          )}
+        </div>
+
    </header>
 
             {/* Search & Priority/Member Filter Bar */}
@@ -685,61 +744,67 @@ const handleRemoveMember = async (targetUserId) => {
              }
            }}
          >
-                <div
-             draggable={!isFiltering && editingColId !== col._id}
-             onDragStart={(e) => {
-               e.stopPropagation();
-               setDraggedColIndex(colIndex);
-               e.dataTransfer.effectAllowed = 'move';
-             }}
-             onDragEnd={() => {
-               setDraggedColIndex(null);
-               setDragOverColIndex(null);
-             }}
-             className="column-header column-header-draggable"
-           >
-             {editingColId === col._id ? (
-               <input
-                 type="text"
-                 value={editingColTitle}
-                 onChange={(e) => setEditingColTitle(e.target.value)}
-                 onBlur={() => handleRenameColumn(col._id)}
-                 onKeyDown={(e) => {
-                   if (e.key === 'Enter') {
-                     e.preventDefault();
-                     handleRenameColumn(col._id);
-                   } else if (e.key === 'Escape') {
-                     setEditingColId(null);
-                   }
-                 }}
-                 onClick={(e) => e.stopPropagation()}
-                 autoFocus
-                 className="column-rename-input"
-               />
-             ) : (
-               <h3
-                 className="column-title"
-                 onDoubleClick={() => {
-                   setEditingColId(col._id);
-                   setEditingColTitle(col.title);
-                 }}
-                 title="Double-click to rename"
-               >
-                 <GripVertical size={15} style={{ color: '#5c756a' }} />
-                 {col.title}
-                 <span className="column-count">{colTasks.length}</span>
-               </h3>
-             )}
-             <button
-               onClick={() => handleDeleteColumn(col._id)}
-               className="icon-btn"
-               title="Delete column"
-             >
-               <Trash2 size={15} />
-             </button>
-           </div>
+                              <div
+                draggable={!isFiltering && !isViewer && editingColId !== col._id}
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  setDraggedColIndex(colIndex);
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragEnd={() => {
+                  setDraggedColIndex(null);
+                  setDragOverColIndex(null);
+                }}
+                className="column-header column-header-draggable"
+              >
+                {editingColId === col._id ? (
+                  <input
+                    type="text"
+                    value={editingColTitle}
+                    onChange={(e) => setEditingColTitle(e.target.value)}
+                    onBlur={() => handleRenameColumn(col._id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleRenameColumn(col._id);
+                      } else if (e.key === 'Escape') {
+                        setEditingColId(null);
+                      }
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    autoFocus
+                    className="column-rename-input"
+                  />
+                ) : (
+                  <h3
+                    className="column-title"
+                    onDoubleClick={() => {
+                      if (isViewer) return;
+                      setEditingColId(col._id);
+                      setEditingColTitle(col.title);
+                    }}
+                    title={isViewer ? col.title : 'Double-click to rename'}
+                  >
+                    {!isViewer && (
+                      <GripVertical size={15} style={{ color: '#5c756a' }} />
+                    )}
+                    {col.title}
+                    <span className="column-count">{colTasks.length}</span>
+                  </h3>
+                )}
 
-      <div
+                {!isViewer && (
+                  <button
+                    onClick={() => handleDeleteColumn(col._id)}
+                    className="icon-btn"
+                    title="Delete column"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+
+        <div
                 className={`task-list ${
                   dragOverCol === col._id ? 'task-list-dragging-over' : ''
                 }`}
@@ -750,11 +815,17 @@ const handleRemoveMember = async (targetUserId) => {
                   const isBeingDragged = draggedTask?.taskId === task._id;
 
                   return (
-                    <div
+                               <div
                       key={task._id}
-                      draggable={!isLockedByOther}
+                      draggable={!isLockedByOther && !isFiltering && !isViewer}
                       onDragStart={(e) => handleDragStart(e, task._id, col._id, index)}
                       onDragEnd={() => {
+                        if (draggedTask) {
+                          socketRef.current?.emit('unlock_card', {
+                            boardId,
+                            taskId: draggedTask.taskId,
+                          });
+                        }
                         setDraggedTask(null);
                         setDragOverCol(null);
                       }}
@@ -770,73 +841,82 @@ const handleRemoveMember = async (targetUserId) => {
                     >
                       {isLockedByOther && (
                         <div className="lock-banner">
-                          <Lock size={12} /> {lock.userName} is editing...
+                          <Lock size={12} /> {lock.userName} is {lock.action || 'editing'}...
                         </div>
                       )}
 
                       <div className="task-card-top">
                         <p className="task-title">{task.title}</p>
-                        <div style={{ display: 'flex', gap: '4px' }}>
-                          {!isLockedByOther && (
+
+                        {!isViewer && (
+                          <div style={{ display: 'flex', gap: '4px' }}>
+                            {!isLockedByOther && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCard(task)}
+                                className="icon-btn"
+                                title="Edit card"
+                              >
+                                <Pencil size={14} />
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => handleOpenCard(task)}
+                              onClick={(e) => handleDeleteTask(e, task._id, col._id)}
                               className="icon-btn"
-                              title="Edit card"
+                              title="Delete card"
                             >
-                              <Pencil size={14} />
+                              <Trash2 size={14} />
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={(e) => handleDeleteTask(e, task._id, col._id)}
-                            className="icon-btn"
-                            title="Delete card"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
+                          </div>
+                        )}
                       </div>
 
                       {task.description && (
                         <p className="task-desc">{task.description}</p>
                       )}
 
-                     <div className="task-card-footer">
-                       <div className="task-badges-left">
-                     <span className={`priority-badge priority-${task.priority}`}>
-                               {task.priority}
-                                  </span>
+                      <div className="task-card-footer">
+                        <div className="task-badges-left">
+                          <span className={`priority-badge priority-${task.priority}`}>
+                            {task.priority}
+                          </span>
 
-    {task.dueDate && (() => {
-      const due = new Date(task.dueDate);
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const isOverdue = due < today;
+                          {task.dueDate && (() => {
+                            const due = new Date(task.dueDate);
+                            const today = new Date();
+                            today.setHours(0, 0, 0, 0);
+                            const isOverdue = due < today;
 
-      return (
-        <span
-          className={`due-badge ${isOverdue ? 'due-badge-overdue' : ''}`}
-          title={isOverdue ? 'Overdue' : 'Due date'}
-        >
-          <Calendar size={11} />
-          {due.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-        </span>
-      );
-    })()}
-  </div>
+                            return (
+                              <span
+                                className={`due-badge ${isOverdue ? 'due-badge-overdue' : ''}`}
+                                title={isOverdue ? 'Overdue' : 'Due date'}
+                              >
+                                <Calendar size={11} />
+                                {due.toLocaleDateString('en-US', {
+                                  month: 'short',
+                                  day: 'numeric',
+                                })}
+                              </span>
+                            );
+                          })()}
+                        </div>
 
-  {task.assignee && (
-    <span className="assignee-chip" title={`Assigned to ${task.assignee.name}`}>
-      <span className="assignee-avatar">
-        {task.assignee.name?.[0] || '?'}
-      </span>
-      {task.assignee.name.split(' ')[0]}
-    </span>
-  )}
-</div>
-
+                        {task.assignee && (
+                          <span
+                            className="assignee-chip"
+                            title={`Assigned to ${task.assignee.name}`}
+                          >
+                            <span className="assignee-avatar">
+                              {task.assignee.name?.[0] || '?'}
+                            </span>
+                            {task.assignee.name.split(' ')[0]}
+                          </span>
+                        )}
+                      </div>
                     </div>
+
                   );
                 })}
               </div>
@@ -1040,6 +1120,63 @@ const handleRemoveMember = async (targetUserId) => {
     </div>
   </div>
 )}
+
+{showActivityDrawer && (
+  <div
+    onClick={() => setShowActivityDrawer(false)}
+    className="activity-drawer-backdrop"
+  >
+    <aside
+      onClick={(e) => e.stopPropagation()}
+      className="activity-drawer"
+    >
+      <div className="modal-header">
+        <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <History size={18} /> Live Activity Log
+        </h3>
+        <button
+          type="button"
+          onClick={() => setShowActivityDrawer(false)}
+          className="icon-btn"
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      {activities.length === 0 ? (
+        <p style={{ color: '#64748b', fontSize: '13.5px' }}>
+          No activity recorded yet. Move or edit a card to see live updates!
+        </p>
+      ) : (
+        <div className="activity-list">
+          {activities.map((item) => (
+            <div key={item._id} className="activity-item">
+              <strong>{item.user?.name || 'Someone'}</strong> {item.action}
+              <span className="activity-time">
+                {new Date(item.createdAt).toLocaleString([], {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </aside>
+  </div>
+)}
+
+   {toast && (
+     <div className="toast-container">
+       <div className={`toast-item ${toast.isError ? 'toast-error' : ''}`}>
+         {toast.message}
+       </div>
+     </div>
+   )}
+
+
 
     </div>
   );
