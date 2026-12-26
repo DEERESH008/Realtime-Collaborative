@@ -2,7 +2,7 @@ import express from 'express';
 import { createBoard, getMyBoards ,getBoardById ,updateBoard,deleteBoard ,addBoardMember,reorderColumns ,updateMemberRole,
   removeBoardMember,} from '../controllers/boardController.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { getBoardActivities } from '../controllers/activityController.js';
+import { getBoardActivities ,clearBoardActivities } from '../controllers/activityController.js';
 
 const router = express.Router();
 
@@ -24,6 +24,9 @@ router
   .patch(updateMemberRole)
   .delete(removeBoardMember);
 
-  router.get('/:id/activities', getBoardActivities);
+ router
+  .route('/:id/activities')
+  .get(getBoardActivities)
+  .delete(clearBoardActivities);
 
 export default router;
