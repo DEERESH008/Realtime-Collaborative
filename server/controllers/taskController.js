@@ -61,7 +61,8 @@ export const createTask = async (req, res) => {
   }
 };
 
-// @desc    Update task details (title, description, priority, assignee, dueDate)
+
+// @desc    Update task details (title, description, priority, assignee, dueDate, labels, checklist)
 // @route   PUT /api/tasks/:id
 export const updateTask = async (req, res) => {
   try {
@@ -70,25 +71,36 @@ export const updateTask = async (req, res) => {
       return res.status(404).json({ message: 'Task not found' });
     }
 
-    const access = await checkBoardEditorAccess(task.boardId, req.user._id);
-    if (access.error) {
-      return res.status(access.status).json({ message: access.error });
+    const board = await Board.findById(task.boardId);
+    if (!board) {
+      return res.status(404).json({ message: 'Board not found' });
     }
 
-    const { title, description, assignee, priority, dueDate } = req.body;
+    const member = board.members.find(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!member || member.role === 'viewer') {
+      return res.status(403).json({ message: 'Access denied: Viewers cannot edit tasks' });
+    }
+
+    const { title, description, priority, assignee, dueDate, labels, checklist } = req.body;
 
     if (title !== undefined) task.title = title;
     if (description !== undefined) task.description = description;
-    if (assignee !== undefined) task.assignee = assignee;
     if (priority !== undefined) task.priority = priority;
+    if (assignee !== undefined) task.assignee = assignee;
     if (dueDate !== undefined) task.dueDate = dueDate;
+    if (labels !== undefined) task.labels = labels;
+    if (checklist !== undefined) task.checklist = checklist;
 
     await task.save();
+    const populatedTask = await Task.findById(task._id).populate('assignee', 'name email');
 
-    const updatedTask = await task.populate('assignee', 'name email');
-    res.json(updatedTask);
+    return res.json(populatedTask);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (!res.headersSent) {
+      return res.status(500).json({ message: error.message });
+    }
   }
 };
 
