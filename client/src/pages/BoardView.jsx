@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { ArrowLeft, Plus, Trash2, UserPlus, Lock, X, Pencil ,Search ,GripVertical ,Calendar , Users ,History } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, UserPlus, Lock, X, Pencil ,Search ,GripVertical ,Calendar , Users ,History , CheckSquare } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import '../styles/board.css';
+
+const AVAILABLE_LABELS = ['Bug', 'Feature', 'UI', 'Urgent', 'Backend'];
 
 export default function BoardView() {
   const { id: boardId } = useParams();
@@ -27,6 +29,11 @@ export default function BoardView() {
 
   const [editAssignee, setEditAssignee] = useState('');
   const [editDueDate, setEditDueDate] = useState('');
+
+  const [editLabels, setEditLabels] = useState([]);
+  const [editChecklist, setEditChecklist] = useState([]);
+  const [newSubtaskText, setNewSubtaskText] = useState('');
+
 
 
   const [newColTitle, setNewColTitle] = useState('');
@@ -73,8 +80,16 @@ const showToast = (message, isError = false) => {
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [memberFilter, setMemberFilter] = useState('all');
 
+  const [labelFilter, setLabelFilter] = useState('all');
+  const searchInputRef = useRef(null);
+
 const isFiltering =
-  searchQuery.trim() !== '' || priorityFilter !== 'all' || memberFilter !== 'all';
+  searchQuery.trim() !== '' ||
+  priorityFilter !== 'all' ||
+  memberFilter !== 'all' ||
+  labelFilter !== 'all';
+
+
 
   useEffect(() => {
     const fetchBoardData = async () => {
@@ -89,7 +104,7 @@ const isFiltering =
          setActivities(activityRes.data);
 
       } catch (err) {
-        alert(err.response?.data?.message || 'Failed to load board');
+        showToast(err.response?.data?.message || 'Failed to load board');
         navigate('/dashboard');
       } finally {
         setLoading(false);
@@ -132,7 +147,7 @@ const isFiltering =
     });
 
    socket.on('lock_rejected', ({ taskId, lockedBy, action }) => {
-   alert(`This card is currently being ${action || 'edited'} by ${lockedBy}.`);
+   showToast(`This card is currently being ${action || 'edited'} by ${lockedBy}.`);
    setEditingTask(null);
    setDraggedTask((prev) => (prev?.taskId === taskId ? null : prev));
  });
@@ -212,7 +227,30 @@ const isFiltering =
     return () => {
       socket.disconnect();
     };
-  }, [boardId, navigate, user?.token]);
+  }, 
+     
+  [boardId, navigate, user?.token]);
+
+  // Keyboard shortcuts: '/' focuses search, 'Esc' closes active modal or drawer
+useEffect(() => {
+  const handleKeyDown = (e) => {
+    const tag = document.activeElement?.tagName;
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+    if (e.key === '/' && !isTyping) {
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    } else if (e.key === 'Escape') {
+      if (editingTask) handleCloseModal();
+      if (showMembersModal) setShowMembersModal(false);
+      if (showActivityDrawer) setShowActivityDrawer(false);
+    }
+  };
+
+  window.addEventListener('keydown', handleKeyDown);
+  return () => window.removeEventListener('keydown', handleKeyDown);
+}, [editingTask, showMembersModal, showActivityDrawer]);
+
   const emitAction = (type, payload) => {
     socketRef.current?.emit('board_action', { boardId, type, payload });
   };
@@ -221,7 +259,7 @@ const isFiltering =
     if (isViewer) return;
     const lock = lockedCards[task._id];
     if (lock && lock.userId !== user?._id) {
-      return alert(`Locked: ${lock.userName} is currently editing this card.`);
+      return showToast(`Locked: ${lock.userName} is currently editing this card.`);
     }
     socketRef.current?.emit('lock_card', { boardId, taskId: task._id });
     setEditingTask(task);
@@ -230,6 +268,10 @@ const isFiltering =
     setEditPriority(task.priority);
     setEditAssignee(task.assignee?._id || '');
     setEditDueDate(task.dueDate ? task.dueDate.slice(0, 10) : '');
+    setEditLabels(task.labels || []);
+    setEditChecklist(task.checklist || []);
+    setNewSubtaskText('');
+
   };
 
   const handleCloseModal = () => {
@@ -239,24 +281,28 @@ const isFiltering =
     }
   };
 
- const handleSaveTask = async (e) => {
-  e.preventDefault();
-  if (!editTitle.trim() || !editingTask) return;
-  try {
-    const { data: updatedTask } = await api.put(`/tasks/${editingTask._id}`, {
-      title: editTitle,
-      description: editDesc,
-      priority: editPriority,
-      assignee: editAssignee || null,
-      dueDate: editDueDate || null,
-    });
-    setTasks((prev) => prev.map((t) => (t._id === updatedTask._id ? updatedTask : t)));
-    emitAction('TASK_UPDATED', updatedTask);
-    handleCloseModal();
-  } catch (err) {
-    alert(err.response?.data?.message || 'Failed to update task');
-  }
-};
+  const handleSaveTask = async (e) => {
+    e.preventDefault();
+    if (!editTitle.trim() || !editingTask) return;
+    try {
+      const { data: updatedTask } = await api.put(`/tasks/${editingTask._id}`, {
+        title: editTitle,
+        description: editDesc,
+        priority: editPriority,
+        assignee: editAssignee || null,
+        dueDate: editDueDate || null,
+        labels: editLabels,
+        checklist: editChecklist,
+      });
+      setTasks((prev) => prev.map((t) => (t._id === updatedTask._id ? updatedTask : t)));
+      emitAction('TASK_UPDATED', updatedTask);
+      handleCloseModal();
+      showToast('Task updated!');
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to update task', true);
+    }
+  };
+
 
 
   //Column related handles
@@ -274,7 +320,7 @@ const isFiltering =
       emitAction('COLUMN_CREATED', createdCol);
       setNewColTitle('');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to create column');
+      showToast(err.response?.data?.message || 'Failed to create column');
     }
   };
 
@@ -294,7 +340,7 @@ const handleDeleteColumn = async (columnId) => {
       columnTitle: targetCol?.title,
     });
   } catch (err) {
-    alert(err.response?.data?.message || 'Failed to delete column');
+    showToast(err.response?.data?.message || 'Failed to delete column');
   }
 };
 
@@ -325,7 +371,7 @@ const handleDeleteColumn = async (columnId) => {
     emitAction('COLUMN_UPDATED', updatedCol);
   } catch (err) {
     setColumns(previousColumns);
-    alert(err.response?.data?.message || 'Failed to rename column');
+    showToast(err.response?.data?.message || 'Failed to rename column');
   }
 };
 
@@ -352,14 +398,14 @@ const handleDeleteColumn = async (columnId) => {
       setNewTaskTitle('');
       setActiveTaskCol(null);
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to create task');
+      showToast(err.response?.data?.message || 'Failed to create task');
     }
   };
 const handleDeleteTask = async (e, taskId, columnId) => {
   e.stopPropagation();
   const lock = lockedCards[taskId];
   if (lock && lock.userId !== user?._id) {
-    return alert(`Cannot delete: ${lock.userName} is currently editing this card.`);
+    return showToast(`Cannot delete: ${lock.userName} is currently editing this card.`);
   }
   if (!window.confirm('Are you sure you want to delete this task card?')) {
     return;
@@ -381,7 +427,7 @@ const handleDeleteTask = async (e, taskId, columnId) => {
       taskTitle: targetTask?.title,
     });
   } catch (err) {
-    alert(err.response?.data?.message || 'Failed to delete task');
+    showToast(err.response?.data?.message || 'Failed to delete task');
   }
 };
 
@@ -397,9 +443,9 @@ const handleDeleteTask = async (e, taskId, columnId) => {
     setBoard(updatedBoard);
     setInviteEmail('');
     setInviteRole('editor');
-    alert('Member invited successfully!');
+    showToast('Member invited successfully!');
   } catch (err) {
-    alert(err.response?.data?.message || 'Could not invite member');
+    showToast(err.response?.data?.message || 'Could not invite member');
   }
 };
 
@@ -411,7 +457,7 @@ const handleChangeRole = async (targetUserId, newRole) => {
     );
     setBoard(updatedBoard);
   } catch (err) {
-    alert(err.response?.data?.message || 'Failed to update role');
+    showToast(err.response?.data?.message || 'Failed to update role');
   }
 };
 
@@ -423,15 +469,27 @@ const handleRemoveMember = async (targetUserId) => {
     );
     setBoard(updatedBoard);
   } catch (err) {
-    alert(err.response?.data?.message || 'Failed to remove member');
+    showToast(err.response?.data?.message || 'Failed to remove member');
   }
 };
+
+const handleClearActivities = async () => {
+  if (!window.confirm('Clear all activity history for this board?')) return;
+  try {
+    await api.delete(`/boards/${boardId}/activities`);
+    setActivities([]);
+    showToast('Activity log cleared');
+  } catch (err) {
+    showToast(err.response?.data?.message || 'Failed to clear log', true);
+  }
+};
+
 
   const handleDragStart = (e, taskId, sourceColId, sourceIndex) => {
     const lock = lockedCards[taskId];
     if (lock && lock.userId !== user?._id) {
       e.preventDefault();
-      return alert(`Cannot move: ${lock.userName} is currently editing this card.`);
+      return showToast(`Cannot move: ${lock.userName} is currently editing this card.`);
     }
     socketRef.current?.emit('lock_card', { boardId, taskId, action: 'moving' });
     setDraggedTask({ taskId, sourceColId, sourceIndex });
@@ -512,7 +570,7 @@ const handleRemoveMember = async (targetUserId) => {
       .catch((err) => {
         setColumns(previousColumns);
         setTasks(previousTasks);
-        alert(err.response?.data?.message || 'Failed to move card');
+        showToast(err.response?.data?.message || 'Failed to move card');
       });
   };
   const handleColumnDrop = (e, destIndex) => {
@@ -536,7 +594,7 @@ const handleRemoveMember = async (targetUserId) => {
     .then(() => emitAction('COLUMNS_REORDERED', { columnOrder: newOrder }))
     .catch((err) => {
       setBoard((prev) => ({ ...prev, columnOrder: previousOrder }));
-      alert(err.response?.data?.message || 'Failed to reorder columns');
+      showToast(err.response?.data?.message || 'Failed to reorder columns');
     });
 };
 
@@ -633,14 +691,16 @@ const handleRemoveMember = async (targetUserId) => {
 
    </header>
 
-            {/* Search & Priority/Member Filter Bar */}
+          
+       {/* Search & Priority/Member/Label Filter Bar */}
       <div className="filter-toolbar">
         <div className="filter-group">
           <div className="search-box">
             <Search size={15} className="search-icon" />
             <input
+              ref={searchInputRef}
               type="text"
-              placeholder="Search cards..."
+              placeholder="Search cards... (press /)"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="search-input"
@@ -676,6 +736,19 @@ const handleRemoveMember = async (targetUserId) => {
             ))}
           </select>
 
+          <select
+            value={labelFilter}
+            onChange={(e) => setLabelFilter(e.target.value)}
+            className="filter-select"
+          >
+            <option value="all">All Labels</option>
+            {AVAILABLE_LABELS.map((lbl) => (
+              <option key={lbl} value={lbl}>
+                {lbl}
+              </option>
+            ))}
+          </select>
+
           {isFiltering && (
             <button
               type="button"
@@ -683,6 +756,7 @@ const handleRemoveMember = async (targetUserId) => {
                 setSearchQuery('');
                 setPriorityFilter('all');
                 setMemberFilter('all');
+                setLabelFilter('all');
               }}
               className="filter-pill"
             >
@@ -697,6 +771,7 @@ const handleRemoveMember = async (targetUserId) => {
           </span>
         )}
       </div>
+
 
 
       <div className="board-columns-wrapper">
@@ -714,8 +789,9 @@ const handleRemoveMember = async (targetUserId) => {
              memberFilter === 'all' ||
              (memberFilter === 'unassigned' && !task.assignee) ||
              task.assignee?._id === memberFilter;
+            const matchesLabel = labelFilter === 'all' || (task.labels && task.labels.includes(labelFilter));
 
-           return matchesSearch && matchesPriority && matchesMember;
+           return matchesSearch && matchesPriority && matchesMember && matchesLabel;
          });
 
        return (
@@ -845,6 +921,17 @@ const handleRemoveMember = async (targetUserId) => {
                         </div>
                       )}
 
+                      {task.labels?.length > 0 && (
+  <div className="card-labels-row">
+    {task.labels.map((lbl) => (
+      <span key={lbl} className={`label-chip label-${lbl}`}>
+        {lbl}
+      </span>
+    ))}
+  </div>
+)}
+
+
                       <div className="task-card-top">
                         <p className="task-title">{task.title}</p>
 
@@ -901,6 +988,18 @@ const handleRemoveMember = async (targetUserId) => {
                               </span>
                             );
                           })()}
+
+                          {task.checklist?.length > 0 && (() => {
+                           const doneCount = task.checklist.filter((i) => i.completed).length;
+                           const totalCount = task.checklist.length;
+                           const allDone = doneCount === totalCount;
+                          return (
+                          <span className={`checklist-badge ${allDone ? 'checklist-badge-done' : ''}`}>
+                          <CheckSquare size={11} /> {doneCount}/{totalCount}
+                          </span>
+                            );
+                            })()}
+
                         </div>
 
                         {task.assignee && (
@@ -1032,6 +1131,99 @@ const handleRemoveMember = async (targetUserId) => {
   className="add-task-input"
 />
 
+  <label className="modal-label">Labels</label>
+<div className="label-picker-grid">
+  {AVAILABLE_LABELS.map((lbl) => {
+    const isSelected = editLabels.includes(lbl);
+    return (
+      <button
+        key={lbl}
+        type="button"
+        onClick={() =>
+          setEditLabels((prev) =>
+            isSelected ? prev.filter((l) => l !== lbl) : [...prev, lbl]
+          )
+        }
+        className={`label-toggle-btn label-${lbl} ${isSelected ? 'selected' : ''}`}
+      >
+        {isSelected ? `✓ ${lbl}` : lbl}
+      </button>
+    );
+  })}
+</div>
+
+<label className="modal-label">
+  Checklist ({editChecklist.filter((i) => i.completed).length}/{editChecklist.length})
+</label>
+<div className="checklist-editor">
+  {editChecklist.map((item, idx) => (
+    <div key={idx} className="checklist-row">
+      <label className="checklist-row-left">
+        <input
+          type="checkbox"
+          checked={item.completed}
+          onChange={() =>
+            setEditChecklist((prev) =>
+              prev.map((sub, i) =>
+                i === idx ? { ...sub, completed: !sub.completed } : sub
+              )
+            )
+          }
+        />
+        <span className={item.completed ? 'checklist-done-text' : ''}>
+          {item.text}
+        </span>
+      </label>
+      <button
+        type="button"
+        onClick={() =>
+          setEditChecklist((prev) => prev.filter((_, i) => i !== idx))
+        }
+        className="icon-btn"
+      >
+        <X size={13} />
+      </button>
+    </div>
+  ))}
+</div>
+
+<div style={{ display: 'flex', gap: '6px' }}>
+  <input
+    type="text"
+    placeholder="Add subtask..."
+    value={newSubtaskText}
+    onChange={(e) => setNewSubtaskText(e.target.value)}
+    onKeyDown={(e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!newSubtaskText.trim()) return;
+        setEditChecklist((prev) => [
+          ...prev,
+          { text: newSubtaskText.trim(), completed: false },
+        ]);
+        setNewSubtaskText('');
+      }
+    }}
+    className="add-task-input"
+    style={{ flex: 1 }}
+  />
+  <button
+    type="button"
+    onClick={() => {
+      if (!newSubtaskText.trim()) return;
+      setEditChecklist((prev) => [
+        ...prev,
+        { text: newSubtaskText.trim(), completed: false },
+      ]);
+      setNewSubtaskText('');
+    }}
+    className="board-back-btn"
+  >
+    Add
+  </button>
+</div>
+
+
 
             <div className="modal-actions">
               <button type="button" onClick={handleCloseModal} className="board-back-btn">
@@ -1130,18 +1322,31 @@ const handleRemoveMember = async (targetUserId) => {
       onClick={(e) => e.stopPropagation()}
       className="activity-drawer"
     >
-      <div className="modal-header">
-        <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <History size={18} /> Live Activity Log
-        </h3>
-        <button
-          type="button"
-          onClick={() => setShowActivityDrawer(false)}
-          className="icon-btn"
-        >
-          <X size={18} />
-        </button>
-      </div>
+     <div className="modal-header">
+  <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+    <History size={18} /> Live Activity Log
+  </h3>
+  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+    {isCurrentUserAdmin && activities.length > 0 && (
+      <button
+        type="button"
+        onClick={handleClearActivities}
+        className="board-back-btn"
+        style={{ padding: '4px 10px', fontSize: '12px', color: '#dc2626' }}
+      >
+        Clear
+      </button>
+    )}
+    <button
+      type="button"
+      onClick={() => setShowActivityDrawer(false)}
+      className="icon-btn"
+    >
+      <X size={18} />
+    </button>
+  </div>
+</div>
+
 
       {activities.length === 0 ? (
         <p style={{ color: '#64748b', fontSize: '13.5px' }}>
