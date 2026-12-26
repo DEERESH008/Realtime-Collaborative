@@ -18,14 +18,23 @@ connectDB();
 const app = express();
 const server = http.createServer(app);
 
+const allowedOrigin = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .trim()
+  .replace(/\/$/, '');
+
+const corsOptions = {
+  origin: allowedOrigin,
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
 const io = new Server(server, {
-  cors: {
-    origin: process.env.CLIENT_URL,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-  },
+  cors: corsOptions,
 });
 
-app.use(cors({ origin: process.env.CLIENT_URL }));
+app.use(cors(corsOptions));
+
 app.use(express.json());
 
 // Routes
