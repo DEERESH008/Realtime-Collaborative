@@ -16,10 +16,21 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
+  // Returns { requiresVerification: true, email, message } without logging in yet
   const register = async (name, email, password) => {
     const { data } = await api.post('/auth/register', { name, email, password });
+    return data;
+  };
+
+  const verifyOtp = async (email, otp) => {
+    const { data } = await api.post('/auth/verify-otp', { email, otp });
     sessionStorage.setItem('userInfo', JSON.stringify(data));
     setUser(data);
+    return data;
+  };
+
+  const resendOtp = async (email) => {
+    const { data } = await api.post('/auth/resend-otp', { email });
     return data;
   };
 
@@ -29,7 +40,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout }}>
+    <AuthContext.Provider value={{ user, login, register, verifyOtp, resendOtp, logout }}>
       {children}
     </AuthContext.Provider>
   );
