@@ -165,10 +165,11 @@ export const addBoardMember = async (req, res) => {
     }
 
     // Find the user being invited
-    const userToInvite = await User.findOne({ email: email.toLowerCase().trim() });
-    if (!userToInvite) {
-      return res.status(404).json({ message: 'No user found with that email' });
+      const userToInvite = await User.findOne({ email: email.toLowerCase().trim() });
+    if (!userToInvite || !userToInvite.isVerified) {
+      return res.status(404).json({ message: 'No verified user found with that email' });
     }
+
 
     // Prevent duplicate membership
     const alreadyMember = board.members.some(
