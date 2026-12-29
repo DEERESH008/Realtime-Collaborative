@@ -49,8 +49,16 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
+    const updateProfile = async (name) => {
+    const { data } = await api.put('/auth/profile', { name });
+    sessionStorage.setItem('userInfo', JSON.stringify(data));
+    setUser(data);
+    return data;
+  };
+
+
   return (
-    <AuthContext.Provider value={{ user, login, register, verifyOtp, resendOtp, logout ,loginWithGoogle }}>
+    <AuthContext.Provider value={{ user, login, register, verifyOtp, resendOtp, logout ,loginWithGoogle ,updateProfile}}>
       {children}
     </AuthContext.Provider>
   );

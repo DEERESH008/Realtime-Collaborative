@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Trash2, LogOut, Layout } from 'lucide-react';
+import { Plus, Trash2, LogOut, LayoutDashboard, Pencil, Check, X } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import '../styles/dashboard.css';
@@ -10,7 +10,10 @@ export default function Dashboard() {
   const [newTitle, setNewTitle] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const { user, logout } = useAuth();
+
+  const { user, logout, updateProfile } = useAuth();
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [profileName, setProfileName] = useState(user?.name || '');
   const navigate = useNavigate();
 
   // 1. Load user's boards when page mounts
@@ -48,13 +51,28 @@ export default function Dashboard() {
 
   // 3. Delete a board (owner only)
   const handleDeleteBoard = async (e, boardId) => {
-    e.stopPropagation(); // Prevents opening the board when clicking delete
+    e.stopPropagation();
     if (!window.confirm('Delete this board and all its tasks?')) return;
     try {
       await api.delete(`/boards/${boardId}`);
       setBoards(boards.filter((b) => b._id !== boardId));
     } catch (err) {
       alert(err.response?.data?.message || 'Could not delete board');
+    }
+  };
+
+  // 4. Save updated display name
+  const handleSaveName = async (e) => {
+    e.preventDefault();
+    if (!profileName.trim() || profileName.trim() === user?.name) {
+      setIsEditingName(false);
+      return;
+    }
+    try {
+      await updateProfile(profileName.trim());
+      setIsEditingName(false);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to update name');
     }
   };
 
@@ -66,11 +84,67 @@ export default function Dashboard() {
       {/* Top Glass Navbar */}
       <header className="dash-navbar">
         <div className="dash-brand">
-          <Layout size={22} />
+          <LayoutDashboard size={22} />
           <span>KanbanSync</span>
         </div>
+
         <div className="dash-user-area">
-          <span>Hi, <strong>{user?.name}</strong></span>
+          {isEditingName ? (
+            <form
+              onSubmit={handleSaveName}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <input
+                type="text"
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                autoFocus
+                className="dash-input"
+                style={{ padding: '6px 10px', width: '160px', fontSize: '13px' }}
+              />
+              <button
+                type="submit"
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px' }}
+                title="Save name"
+              >
+                <Check size={16} color="#2d6a4f" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditingName(false);
+                  setProfileName(user?.name || '');
+                }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px' }}
+                title="Cancel"
+              >
+                <X size={16} color="#4a6358" />
+              </button>
+            </form>
+          ) : (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              Hi, <strong>{user?.name}</strong>
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileName(user?.name || '');
+                  setIsEditingName(true);
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'inline-flex',
+                  color: '#4a6358',
+                }}
+                title="Edit display name"
+              >
+                <Pencil size={13} />
+              </button>
+            </span>
+          )}
+
           <button onClick={logout} className="dash-logout-btn">
             <LogOut size={15} /> Logout
           </button>
