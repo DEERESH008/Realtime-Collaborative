@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import '../styles/auth.css';
+import { GoogleLogin } from '@react-oauth/google';
 
 export default function Register() {
   const [name, setName] = useState('');
@@ -17,7 +18,7 @@ export default function Register() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const { register, verifyOtp, resendOtp } = useAuth();
+  const { register, verifyOtp, resendOtp ,loginWithGoogle} = useAuth();
   const navigate = useNavigate();
 
   const handleRegisterSubmit = async (e) => {
@@ -121,10 +122,31 @@ export default function Register() {
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </div>
+<button type="submit" disabled={loading} className="auth-button">
+  {loading ? 'Signing in...' : 'Log In'}
+</button>
 
-          <button type="submit" disabled={loading} className="auth-button">
-            {loading ? 'Sending OTP...' : 'Sign Up'}
-          </button>
+<div style={{ textAlign: 'center', fontSize: '12px', color: '#4a6358', fontWeight: 600 }}>
+  OR
+</div>
+
+<div style={{ display: 'flex', justifyContent: 'center' }}>
+  <GoogleLogin
+    onSuccess={async (credentialResponse) => {
+      setError('');
+      try {
+        await loginWithGoogle(credentialResponse.credential);
+        navigate('/dashboard');
+      } catch (err) {
+        setError(err.response?.data?.message || 'Google sign-in failed');
+      }
+    }}
+    onError={() => setError('Google sign-in was cancelled or failed')}
+    shape="pill"
+    text="continue_with"
+  />
+</div>
+
 
           <p className="auth-footer">
             Already have an account? <Link to="/login">Log In</Link>

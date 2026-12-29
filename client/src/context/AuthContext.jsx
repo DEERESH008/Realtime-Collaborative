@@ -7,6 +7,9 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
     const savedUser = sessionStorage.getItem('userInfo');
     return savedUser ? JSON.parse(savedUser) : null;
+
+  
+
   });
 
   const login = async (email, password) => {
@@ -39,8 +42,15 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+    const loginWithGoogle = async (credential) => {
+    const { data } = await api.post('/auth/google', { credential });
+    sessionStorage.setItem('userInfo', JSON.stringify(data));
+    setUser(data);
+    return data;
+  };
+
   return (
-    <AuthContext.Provider value={{ user, login, register, verifyOtp, resendOtp, logout }}>
+    <AuthContext.Provider value={{ user, login, register, verifyOtp, resendOtp, logout ,loginWithGoogle }}>
       {children}
     </AuthContext.Provider>
   );
